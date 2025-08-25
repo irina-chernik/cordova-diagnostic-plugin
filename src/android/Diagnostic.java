@@ -32,6 +32,7 @@ import org.apache.cordova.CordovaWebView;
 import org.apache.cordova.CallbackContext;
 import org.apache.cordova.CordovaPlugin;
 import org.apache.cordova.CordovaInterface;
+import org.apache.cordova.PluginResult;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -41,13 +42,10 @@ import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
 import android.content.BroadcastReceiver;
 import android.content.IntentFilter;
-import android.location.Location;
-import android.location.LocationListener;
+import android.content.pm.PackageInfo;
 import android.location.LocationManager;
-import android.location.LocationProvider;
 import android.net.Uri;
 import android.os.Build;
-import android.os.Bundle;
 import android.util.Log;
 
 import android.content.Context;
@@ -56,7 +54,7 @@ import android.content.pm.PackageManager;
 import android.provider.Settings;
 import android.net.wifi.WifiManager;
 
-import android.support.v4.app.ActivityCompat;
+import androidx.core.app.ActivityCompat;
 import java.lang.SecurityException;
 
 /**
@@ -105,8 +103,19 @@ public class Diagnostic extends CordovaPlugin{
         Diagnostic.addBiDirMapEntry(_permissionsMap, "WRITE_CALL_LOG", Manifest.permission.WRITE_CALL_LOG);
         Diagnostic.addBiDirMapEntry(_permissionsMap, "READ_EXTERNAL_STORAGE", Manifest.permission.READ_EXTERNAL_STORAGE);
         Diagnostic.addBiDirMapEntry(_permissionsMap, "BODY_SENSORS", Manifest.permission.BODY_SENSORS);
+
+        // API 31+
+        Diagnostic.addBiDirMapEntry(_permissionsMap, "BLUETOOTH_ADVERTISE", "android.permission.BLUETOOTH_ADVERTISE");
+        Diagnostic.addBiDirMapEntry(_permissionsMap, "BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_CONNECT");
+        Diagnostic.addBiDirMapEntry(_permissionsMap, "BLUETOOTH_SCAN", "android.permission.BLUETOOTH_SCAN");
+        Diagnostic.addBiDirMapEntry(_permissionsMap, "UWB_RANGING", "android.permission.UWB_RANGING");
         permissionsMap = Collections.unmodifiableMap(_permissionsMap);
     }
+
+    protected static final String[] blePermissions = {
+      "BLUETOOTH_CONNECT",
+      "BLUETOOTH_SCAN"
+    };
 
 
     /*
@@ -124,6 +133,15 @@ public class Diagnostic extends CordovaPlugin{
      * User authorised permission
      */
     private static final String STATUS_GRANTED = "GRANTED";
+    /**
+     * User denied permission (without checking "never ask again")
+     */
+    protected static final String STATUS_DENIED_ONCE = "DENIED_ONCE";
+
+    /**
+     * User denied permission and checked "never ask again"
+     */
+    protected static final String STATUS_DENIED_ALWAYS = "DENIED_ALWAYS";
 
     /**
      * User denied permission (without checking "never ask again")
@@ -186,6 +204,8 @@ public class Diagnostic extends CordovaPlugin{
      */
     protected CallbackContext currentContext;
 
+    protected Context applicationContext;
+
     /**
      * Current state of bluetooth hardware
      */
@@ -211,7 +231,7 @@ public class Diagnostic extends CordovaPlugin{
      * @param webView The CordovaWebView Cordova is running in.
      */
     public void initialize(CordovaInterface cordova, CordovaWebView webView) {
-		Log.d(TAG, "initialize()");
+        Log.d(TAG, "initialize()");
         instance = this;
         try {
                if(this.hasBluetoothSupport()){
@@ -226,6 +246,7 @@ public class Diagnostic extends CordovaPlugin{
                bluetoothState = BLUETOOTH_STATE_POWERED_OFF;
         }
 
+        applicationContext = this.cordova.getActivity().getApplicationContext();
         locationManager = (LocationManager) this.cordova.getActivity().getSystemService(Context.LOCATION_SERVICE);
         super.initialize(cordova, webView);
     }
@@ -241,6 +262,51 @@ public class Diagnostic extends CordovaPlugin{
         }catch(Exception e){
             Log.w(TAG, "Unable to unregister Bluetooth receiver: "+e.getMessage());
         }
+    }
+
+    public void requestBluetoothAuthorization(JSONArray args, CallbackContext callbackContext) throws Exception {
+      JSONArray permissionsToRequest = new JSONArray();
+      if(permissionsToRequest.length() == 0){
+        for(String permission: blePermissions){
+          permissionsToRequest.put(permission);
+        }
+      }
+
+      Diagnostic.instance._requestRuntimePermissions(permissionsToRequest, Diagnostic.instance.storeContextByRequestId());
+
+      PluginResult result = new PluginResult(PluginResult.Status.NO_RESULT);
+      result.setKeepCallback(true);
+      callbackContext.sendPluginResult(result);
+    }
+    protected boolean hasBuildPermission(String permission) {
+      try {
+        PackageInfo info = this.cordova.getActivity().getPackageManager().getPackageInfo(this.cordova.getContext().getPackageName(), PackageManager.GET_PERMISSIONS);
+        if (info.requestedPermissions != null) {
+          for (String p : info.requestedPermissions) {
+            if (p.equals("android.permission."+permission)) {
+              return true;
+            }
+          }
+        }
+      } catch (Exception e) {
+        e.printStackTrace();
+      }
+      return false;
+    }
+
+    public JSONObject getBluetoothAuthorizationStatuses() throws Exception {
+      JSONObject statuses;
+
+      if(Build.VERSION.SDK_INT >= 31){
+        statuses = Diagnostic.instance._getPermissionsAuthorizationStatus(blePermissions);
+      }else{
+        boolean hasPermission = Diagnostic.instance.hasBuildPermission("BLUETOOTH");
+        statuses = new JSONObject();
+        for(String permission: blePermissions){
+          statuses.put(permission, hasPermission ? Diagnostic.STATUS_GRANTED : Diagnostic.STATUS_DENIED_ALWAYS);
+        }
+      }
+      return statuses;
     }
 
     /**
@@ -315,8 +381,14 @@ public class Diagnostic extends CordovaPlugin{
                 this.getPermissionsAuthorizationStatus(args);
             } else if(action.equals("requestRuntimePermission")) {
                 this.requestRuntimePermission(args);
+            } else if (action.equals("requestBluetoothAuthorization")) {
+              requestBluetoothAuthorization(args, callbackContext);
             } else if(action.equals("requestRuntimePermissions")) {
                 this.requestRuntimePermissions(args);
+            } else if (action.equals("getBluetoothAuthorizationStatuses")) {
+              callbackContext.success(getBluetoothAuthorizationStatuses());
+            } else if(action.equals("restart")) {
+                this.restart(args);
             }else {
                 handleError("Invalid action");
                 return false;
@@ -326,6 +398,10 @@ public class Diagnostic extends CordovaPlugin{
             return false;
         }
         return true;
+    }
+
+    public void restart(JSONArray args) throws Exception{
+        doColdRestart();
     }
 
 
@@ -612,7 +688,7 @@ public class Diagnostic extends CordovaPlugin{
         for(int i=0; i<permissions.length; i++){
             String permission = permissions[i];
             if(!permissionsMap.containsKey(permission)){
-                throw new Exception("Permission name '"+permission+"' is not a valid permission");
+                throw new Exception("Permission name '"+permission+"' is not a valid permission for some reason");
             }
             String androidPermission = permissionsMap.get(permission);
             Log.v(TAG, "Get authorisation status for "+androidPermission);
@@ -772,6 +848,56 @@ public class Diagnostic extends CordovaPlugin{
         });
     }
 
+    /**
+     * Performs a full cold app restart - restarts application
+     * https://stackoverflow.com/a/22345538/777265
+     */
+    protected void doColdRestart() {
+        String baseError = "Unable to cold restart application: ";
+        try {
+            Log.i(TAG, "Cold restarting application");
+            Context c = applicationContext;
+            //check if the context is given
+            if (c != null) {
+                //fetch the packagemanager so we can get the default launch activity
+                // (you can replace this intent with any other activity if you want
+                PackageManager pm = c.getPackageManager();
+                //check if we got the PackageManager
+                if (pm != null) {
+                    //create the intent with the default start activity for your application
+                    Intent mStartActivity = pm.getLaunchIntentForPackage(
+                            c.getPackageName()
+                    );
+                    if (mStartActivity != null) {
+                        Intent mainIntent = Intent.makeRestartActivityTask(mStartActivity.getComponent());
+                        c.startActivity(mainIntent);
+                        //mStartActivity.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                        //create a pending intent so the application is restarted after System.exit(0) was called.
+                        // We use an AlarmManager to call this intent in 100ms
+//                        int mPendingIntentId = 223344;
+//                        PendingIntent mPendingIntent = PendingIntent
+//                                .getActivity(c, mPendingIntentId, mStartActivity,
+//                                        PendingIntent.FLAG_CANCEL_CURRENT);
+//                        AlarmManager mgr = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+//                        mgr.set(AlarmManager.RTC, System.currentTimeMillis() + 100, mPendingIntent);
+                        Log.i(TAG,"Killing application for cold restart");
+                        //kill the application
+//                        System.exit(0);
+                        Runtime.getRuntime().exit(0);
+                    } else {
+                        handleError(baseError+"StartActivity is null");
+                    }
+                } else {
+                    handleError(baseError+"PackageManager is null");
+                }
+            } else {
+                handleError(baseError+"Context is null");
+            }
+        } catch (Exception ex) {
+            handleError(baseError+ ex.getMessage());
+        }
+    }
+
     /************
      * Overrides
      ***********/
@@ -858,10 +984,10 @@ public class Diagnostic extends CordovaPlugin{
 
         @Override
         public void onReceive(Context context, Intent intent) {
-			if(instance != null){ // if app is running
-				Log.v(TAG, "onReceiveLocationProviderChange");
-            	instance.notifyLocationStateChange();
-			}
+            if(instance != null){ // if app is running
+                Log.v(TAG, "onReceiveLocationProviderChange");
+                instance.notifyLocationStateChange();
+            }
         }
 
     }

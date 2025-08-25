@@ -1,3 +1,4 @@
+cordova.define("cordova.plugins.diagnostic.Diagnostic", function(require, exports, module) {
 /**
  *  Diagnostic plugin for Android
  *
@@ -33,32 +34,35 @@ var Diagnostic = (function(){
 	 * @type {Object}
 	 */
 	Diagnostic.runtimePermission = // deprecated
-	Diagnostic.permission = {
-		"READ_CALENDAR": "READ_CALENDAR",
-		"WRITE_CALENDAR": "WRITE_CALENDAR",
-		"CAMERA": "CAMERA",
-		"READ_CONTACTS": "READ_CONTACTS",
-		"WRITE_CONTACTS": "WRITE_CONTACTS",
-		"GET_ACCOUNTS": "GET_ACCOUNTS",
-		"ACCESS_FINE_LOCATION": "ACCESS_FINE_LOCATION",
-		"ACCESS_COARSE_LOCATION": "ACCESS_COARSE_LOCATION",
-		"RECORD_AUDIO": "RECORD_AUDIO",
-		"READ_PHONE_STATE": "READ_PHONE_STATE",
-		"CALL_PHONE": "CALL_PHONE",
-		"ADD_VOICEMAIL": "ADD_VOICEMAIL",
-		"USE_SIP": "USE_SIP",
-		"PROCESS_OUTGOING_CALLS": "PROCESS_OUTGOING_CALLS",
-		"READ_CALL_LOG": "READ_CALL_LOG",
-		"WRITE_CALL_LOG": "WRITE_CALL_LOG",
-		"SEND_SMS": "SEND_SMS",
-		"RECEIVE_SMS": "RECEIVE_SMS",
-		"READ_SMS": "READ_SMS",
-		"RECEIVE_WAP_PUSH": "RECEIVE_WAP_PUSH",
-		"RECEIVE_MMS": "RECEIVE_MMS",
-		"WRITE_EXTERNAL_STORAGE": "WRITE_EXTERNAL_STORAGE",
-		"READ_EXTERNAL_STORAGE": "READ_EXTERNAL_STORAGE",
-		"BODY_SENSORS": "BODY_SENSORS"
-	};
+		Diagnostic.permission = {
+			"READ_CALENDAR": "READ_CALENDAR",
+			"WRITE_CALENDAR": "WRITE_CALENDAR",
+			"CAMERA": "CAMERA",
+			"READ_CONTACTS": "READ_CONTACTS",
+			"WRITE_CONTACTS": "WRITE_CONTACTS",
+			"GET_ACCOUNTS": "GET_ACCOUNTS",
+			"ACCESS_FINE_LOCATION": "ACCESS_FINE_LOCATION",
+			"ACCESS_COARSE_LOCATION": "ACCESS_COARSE_LOCATION",
+			"RECORD_AUDIO": "RECORD_AUDIO",
+			"READ_PHONE_STATE": "READ_PHONE_STATE",
+			"CALL_PHONE": "CALL_PHONE",
+			"ADD_VOICEMAIL": "ADD_VOICEMAIL",
+			"USE_SIP": "USE_SIP",
+			"PROCESS_OUTGOING_CALLS": "PROCESS_OUTGOING_CALLS",
+			"READ_CALL_LOG": "READ_CALL_LOG",
+			"WRITE_CALL_LOG": "WRITE_CALL_LOG",
+			"SEND_SMS": "SEND_SMS",
+			"RECEIVE_SMS": "RECEIVE_SMS",
+			"READ_SMS": "READ_SMS",
+			"RECEIVE_WAP_PUSH": "RECEIVE_WAP_PUSH",
+			"RECEIVE_MMS": "RECEIVE_MMS",
+			"WRITE_EXTERNAL_STORAGE": "WRITE_EXTERNAL_STORAGE",
+			"READ_EXTERNAL_STORAGE": "READ_EXTERNAL_STORAGE",
+			"BODY_SENSORS": "BODY_SENSORS",
+			"BLUETOOTH_ADVERTISE": "BLUETOOTH_ADVERTISE",
+			"BLUETOOTH_CONNECT": "BLUETOOTH_CONNECT",
+			"BLUETOOTH_SCAN": "BLUETOOTH_SCAN",
+		};
 
 	/**
 	 * Permission groups indicate which associated permissions will also be requested if a given permission is requested.
@@ -361,6 +365,27 @@ var Diagnostic = (function(){
 			'requestRuntimePermissions',
 			[permissions]);
 
+	};
+
+	/**
+	 * Restarts the application.
+	 * By default, a "warm" restart will be performed in which the main Cordova activity is immediately restarted, causing the Webview instance to be recreated.
+	 * However, if the `cold` parameter is set to true, then the application will be "cold" restarted, meaning a system exit will be performed, causing the entire application to be restarted.
+	 * This is useful if you want to fully reset the native application state but will cause the application to briefly disappear and re-appear.
+	 *
+	 * Note: There is no successCallback() since if the operation is successful, the application will restart immediately before any success callback can be applied.
+	 *
+	 * @param {Function} errorCallback - function to call on failure to retrieve authorisation status.
+	 * This callback function is passed a single string parameter containing the error message.
+	 * @param {Boolean} cold - if true the application will be cold restarted. Defaults to false.
+	 */
+	Diagnostic.restart = function(errorCallback, cold) {
+		return cordova.exec(
+			null,
+			errorCallback,
+			'Diagnostic',
+			'restart',
+			[cold]);
 	};
 
 
@@ -860,6 +885,81 @@ var Diagnostic = (function(){
 			[]);
 	};
 
+	/**
+	 * Returns the combined authorization status for the various Bluetooth run-time permissions on Android 12+ / API 31+
+	 * If any of 3 Bluetooth permissions is GRANTED, it will return GRANTED.
+	 * On Android 11 / API 30 and below, will return GRANTED if the manifest has BLUETOOTH since they are implicitly granted at build-time.
+	 *
+	 * @param {Function} successCallback -  The callback which will be called when the operation is successful.
+	 * This callback function is passed a single string parameter which is the authorization status for the Bluetooth run-time permission.
+	 * @param {Function} errorCallback -  The callback which will be called when the operation encounters an error.
+	 * This callback function is passed a single string parameter containing the error message.
+	 */
+//        Diagnostic.getBluetoothAuthorizationStatus = function(successCallback, errorCallback){
+//            if(cordova.plugins.diagnostic.bluetooth){
+//                cordova.plugins.diagnostic.bluetooth.getAuthorizationStatus.apply(this, arguments);
+//            }else{
+//                throw "Diagnostic Bluetooth module is not installed";
+//            }
+//        };
+	Diagnostic.getBluetoothAuthorizationStatus = function(successCallback, errorCallback) {
+		return cordova.exec(successCallback,
+			errorCallback,
+			'Diagnostic',
+			'getBluetoothAuthorizationStatuses',
+			[])
+	}
+
+
+	/**
+	 * Returns the authorization statuses for various Bluetooth run-time permissions on Android 12+ / API 31+
+	 * On Android 11 / API 30 and below, all will be returned as GRANTED if the manifest has BLUETOOTH since they are implicitly granted at build-time.
+	 *
+	 * @param {Function} successCallback -  The callback which will be called when the operation is successful.
+	 * This callback function is passed a single array parameter which is a list of authorization statuses for the various Bluetooth run-time permissions.
+	 * @param {Function} errorCallback -  The callback which will be called when the operation encounters an error.
+	 *  This callback function is passed a single string parameter containing the error message.
+	 */
+	Diagnostic.getBluetoothAuthorizationStatuses = function(successCallback, errorCallback){
+		if(cordova.plugins.diagnostic.bluetooth){
+			cordova.plugins.diagnostic.bluetooth.getAuthorizationStatuses.apply(this, arguments);
+		}else{
+			throw "Diagnostic Bluetooth module is not installed";
+		}
+	};
+
+	/**
+	 * Requests Bluetooth authorization for the application on Android 12+ / API 31+
+	 * On Android 11 / API 30 and below, this will have no effect since all Bluetooth permissions will be GRANTED at built-time if the manifest has BLUETOOTH permission.
+	 *
+	 *
+	 * @param {Function} successCallback - The callback which will be called when operation is successful.
+	 * This callback function is not passed any parameters.
+	 * @param {Function} errorCallback -  The callback which will be called when operation encounters an error.
+	 * This callback function is passed a single string parameter containing the error message.
+	 * @param {Array} permissions - (optional) list of Bluetooth permissions to request.
+	 * Valid values: "BLUETOOTH_ADVERTISE", "BLUETOOTH_CONNECT", "BLUETOOTH_SCAN".
+	 * If not specified, all 3 permissions will be requested.
+	 */
+//        Diagnostic.requestBluetoothAuthorization = function(successCallback, errorCallback, permissions){
+//            if(cordova.plugins.diagnostic.bluetooth){
+//                cordova.plugins.diagnostic.bluetooth.requestBluetoothAuthorization.apply(this, arguments);
+//            }else{
+//                throw "Diagnostic Bluetooth module is not installed";
+//            }
+//        };
+
+	Diagnostic.requestBluetoothAuthorization = function(successCallback, errorCallback, permissions) {
+		return cordova.exec(
+			successCallback,
+			errorCallback,
+			'Diagnostic',
+			'requestBluetoothAuthorization',
+			[permissions]);
+	}
+
+
+
 
 	/*************
 	 * Mobile Data
@@ -907,7 +1007,7 @@ var Diagnostic = (function(){
 	 */
 	Diagnostic.getMicrophoneAuthorizationStatus = function(successCallback, errorCallback) {
 		Diagnostic.getPermissionAuthorizationStatus(successCallback, errorCallback, Diagnostic.permission.RECORD_AUDIO);
-	};
+		};
 
 	/**
 	 * Requests access to microphone if authorization was never granted nor denied, will only return access status otherwise.
@@ -1018,4 +1118,4 @@ var Diagnostic = (function(){
 });
 
 module.exports = new Diagnostic();
-
+});
